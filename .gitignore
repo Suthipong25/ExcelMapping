@@ -1,0 +1,4 @@
+.env
+__pycache__/
+public/
+web/node_modules/

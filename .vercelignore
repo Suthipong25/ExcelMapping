@@ -1,0 +1,8 @@
+.env
+.claude/
+tests/
+supabase/
+__pycache__/
+*.md
+public/
+web/node_modules/
