@@ -43,6 +43,11 @@ create index if not exists run_jobs_run_color on public.run_jobs (run_id, color)
 alter table public.runs enable row level security;
 alter table public.run_jobs enable row level security;
 
+-- Newer Supabase projects do not auto-grant new tables to the API roles: only the server (service_role) gets access.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.runs, public.run_jobs to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
 -- Save a run and all its rows in one transaction: either everything is stored or nothing.
 create or replace function public.save_run(run jsonb, jobs jsonb)
 returns bigint

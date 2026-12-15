@@ -84,7 +84,7 @@ export async function api<T>(path: string, opts: RequestInit = {}, retry = true)
   return j
 }
 
-/** Local mode: the server sends the file. With Supabase: ask for a signed link (5 minutes). */
+/** /api/runs/<id>/download -> ask for a signed link (5 minutes); anything else (local file, ready signed link) -> open it. */
 export async function download(d: string) {
-  location.href = d.startsWith('/api/download') ? d : (await api<{ url: string }>(d)).url
+  location.href = d.startsWith('/api/runs/') ? (await api<{ url: string }>(d)).url : d
 }

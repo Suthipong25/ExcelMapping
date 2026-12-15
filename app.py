@@ -86,11 +86,14 @@ def run_process(files):
             res['download'] = '/api/runs/%d/download' % res['run_id']
         except store.StoreError as e:
             res['store_error'] = str(e)
-            if path:
-                try:
-                    store.delete_object(path)   # run row was not saved: do not leave an orphan file
+            if path:                            # file is in Storage but the run row is not: link to it directly
+                try:                            # shortcut: that object is never cleaned up; delete by hand if it matters
+                    res['download'] = store.signed_url(path, res['out_name'], 3600)
                 except store.StoreError:
                     pass
+            if not res['download'] and not ON_VERCEL:   # local: serve the file from disk instead
+                os.replace(out, LOCAL_OUT)
+                res['download'] = '/api/download?name=' + res['out_name']
         return res
     finally:
         if os.path.exists(out):
@@ -213,7 +216,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.environ.get('PORT', 8765))
-    srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    ThreadingHTTPServer.allow_reuse_address = False   # on Windows, True lets a 2nd server share the port silently
+    try:
+        srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    except OSError:
+        sys.exit('พอร์ต %d ถูกใช้อยู่ (มีแอพเปิดค้างอยู่แล้ว?) ปิดตัวเก่าก่อน หรือใช้พอร์ตอื่น: $env:PORT=8766' % port)
     url = 'http://127.0.0.1:%d' % port
     print('Job Mapping running at', url, '(Ctrl+C to stop)')
     if '--no-browser' not in sys.argv:

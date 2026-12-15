@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { clearSession, getSession, loadConfig, onAuthLost, type Config, type FileInfo, type Kind, type Result } from './api'
 import Upload from './views/Upload'
-import Summary from './views/Summary'
 import Table from './views/Table'
 import History from './views/History'
 import Login from './views/Login'
@@ -19,7 +18,7 @@ function useHash() {
 }
 export const go = (h: string) => { location.hash = h }
 
-const STEPS: [string, string][] = [['upload', '1 อัปโหลด'], ['summary', '2 สรุปผล'], ['table', '3 ตาราง']]
+const STEPS: [string, string][] = [['upload', '1 อัปโหลด'], ['table', '2 ตาราง']]
 
 export default function App() {
   const [cfg, setCfg] = useState<Config | null>(null)
@@ -36,7 +35,7 @@ export default function App() {
 
   const [path, arg = ''] = hash.replace(/^#\/?/, '').split('?')
   const authed = !!cfg && (!cfg.login || !!session)
-  let view = path || 'upload'
+  let view = ['login', 'upload', 'table', 'history'].includes(path) ? path : 'upload'
   if (cfg && !authed) view = 'login'
   else if (view === 'login' || (view === 'history' ? !cfg?.history : view !== 'upload' && !result)) view = 'upload'
   useEffect(() => { scrollTo(0, 0) }, [view])
@@ -49,7 +48,7 @@ export default function App() {
   const showResult = useCallback((r: Result, fresh: boolean) => {
     setResult(r)
     if (fresh) setCurrent(r)
-    go('#/summary')
+    go('#/table')
   }, [])
   const logout = () => {
     clearSession(); setSession(null); setLoginMsg(''); setFiles({}); setResult(null); setCurrent(null)
@@ -75,8 +74,7 @@ export default function App() {
 
     {view === 'login' && <Login message={loginMsg} onSignedIn={s => { setSession(s); setLoginMsg(''); go('#/upload') }} />}
     {view === 'upload' && <Upload cfg={cfg} files={files} onFile={onFile} running={running} setRunning={setRunning} current={current} onResult={showResult} />}
-    {view === 'summary' && result && <Summary result={result} fromHistory={result !== current} />}
-    {view === 'table' && result && <Table result={result} filter={decodeURIComponent(arg) || 'all'} />}
+    {view === 'table' && result && <Table result={result} filter={decodeURIComponent(arg) || 'all'} fromHistory={result !== current} />}
     {view === 'history' && <History onOpen={r => showResult(r, false)} />}
   </>
 }
