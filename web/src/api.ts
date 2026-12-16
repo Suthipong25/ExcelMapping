@@ -84,6 +84,14 @@ export async function api<T>(path: string, opts: RequestInit = {}, retry = true)
   return j
 }
 
+/** gzip an upload (lossless, .xls shrinks ~4x) so it fits Vercel's 4.5 MB request limit; app.py un-gzips it.
+ *  Browsers without CompressionStream send the file as is. */
+export async function packed(b: Blob): Promise<{ body: Blob; headers: Record<string, string> }> {
+  if (typeof CompressionStream === 'undefined') return { body: b, headers: {} }
+  const body = await new Response(b.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+  return { body, headers: { 'X-Gzip': '1' } }
+}
+
 /** /api/runs/<id>/download -> ask for a signed link (5 minutes); anything else (local file, ready signed link) -> open it. */
 export async function download(d: string) {
   location.href = d.startsWith('/api/runs/') ? (await api<{ url: string }>(d)).url : d

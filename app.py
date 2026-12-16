@@ -4,6 +4,8 @@ Local:   python app.py            -> http://127.0.0.1:8765 (serves public/index.
 Vercel:  api/index.py re-exports Handler; public/ is served as static files.
 
 Stateless: /api/process gets all 3 files in one request, so any server instance can answer it."""
+import gzip
+import io
 import json
 import mimetypes
 import os
@@ -25,6 +27,7 @@ LOGIN = ON_VERCEL or os.environ.get('REQUIRE_LOGIN') == '1'
 MAX_BODY = 4_400_000 if ON_VERCEL else 50 * 1024 * 1024        # Vercel rejects request bodies over 4.5 MB
 STATIC_TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',   # Windows registry
                 '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'}                    # can map .js wrongly
+MAX_RAW = 50 * 1024 * 1024    # size after un-gzipping (the page gzips uploads to fit Vercel's 4.5 MB limit)
 LOCAL_OUT = os.path.join(tempfile.gettempdir(), 'jobmapping_result.xlsx')   # download without Supabase (local only)
 
 
@@ -42,6 +45,20 @@ def out_name(ss_name):
 def table_rows(mapping):
     return [[m['job'], m['docs'], m['inv'] or '', m['cust'] or '', m['date'] or '', m['sales'] or '',
              m['rev'][0], m['rev'][1], m['rev'][2], m['diff'], m['color'], m['ss_has_inv']] for m in mapping]
+
+
+def ungzip(body, flag):
+    """Upload sent with X-Gzip: 1 -> original bytes. gzip checks its CRC, so a damaged upload fails here."""
+    if flag != '1':
+        return body
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as g:
+            raw = g.read(MAX_RAW + 1)               # bounded read: a tiny "zip bomb" cannot fill memory
+    except (OSError, EOFError) as e:
+        raise ReportError('ไฟล์ที่ส่งมาเสียหายระหว่างทาง ลองส่งใหม่อีกครั้ง') from e
+    if len(raw) > MAX_RAW:
+        raise ReportError('ไฟล์รวมกันใหญ่เกิน %d MB' % (MAX_RAW // 1024 // 1024))
+    return raw
 
 
 def split_upload(body, header):
@@ -168,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get('Content-Length') or 0)
             if n <= 0 or n > MAX_BODY:
                 return self.send_json(dict(error='ไฟล์ว่าง หรือรวมกันใหญ่เกิน %.1f MB' % (MAX_BODY / 1e6)), 413)
-            body = self.rfile.read(n)
+            body = ungzip(self.rfile.read(n), self.headers.get('X-Gzip'))
             if path == '/api/file':             # check one file and tell the page what it is; nothing is kept
                 name = os.path.basename(unquote(self.headers.get('X-Filename') or 'upload.xls'))
                 return self.send_json(file_info(load(data=body, name=name)))

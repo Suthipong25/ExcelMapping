@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type Config, type FileInfo, type Kind, type Result } from '../api'
+import { api, packed, type Config, type FileInfo, type Kind, type Result } from '../api'
 import type { Files } from '../router'
 import { int, money } from '../format'
 
@@ -57,7 +57,8 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
     await Promise.all(list.map(async f => {
       setBusy(b => b + 1)
       try {
-        onFile(await api<FileInfo>('/api/file', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f }), f)
+        const p = await packed(f)
+        onFile(await api<FileInfo>('/api/file', { method: 'POST', headers: { ...p.headers, 'X-Filename': encodeURIComponent(f.name) }, body: p.body }), f)
       } catch (e) { setErrs(x => [...x, `${f.name}: ${(e as Error).message}`]) }
       setBusy(b => b - 1)
     }))
@@ -78,11 +79,11 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
     setErrs([])
     try {
       const list = KINDS.map(({ k }) => files[k]!.blob)
-      const size = list.reduce((a, f) => a + f.size, 0)
-      if (size > cfg.max_body) throw new Error(`3 ไฟล์รวมกัน ${(size / 1e6).toFixed(1)} MB เกินที่ส่งได้ ${(cfg.max_body / 1e6).toFixed(1)} MB`)
+      const p = await packed(new Blob(list))
+      if (p.body.size > cfg.max_body) throw new Error(`3 ไฟล์รวมกันหลังบีบอัดยัง ${(p.body.size / 1e6).toFixed(1)} MB เกินที่ส่งได้ ${(cfg.max_body / 1e6).toFixed(1)} MB ให้ export ช่วงวันที่ให้แคบลง`)
       onResult(await api<Result>('/api/process', {
-        method: 'POST', body: new Blob(list),
-        headers: { 'X-Files': encodeURIComponent(JSON.stringify(list.map(f => ({ name: f.name, size: f.size })))) },
+        method: 'POST', body: p.body,
+        headers: { ...p.headers, 'X-Files': encodeURIComponent(JSON.stringify(list.map(f => ({ name: f.name, size: f.size })))) },
       }), true)
     } catch (e) { setErrs([(e as Error).message]) }
     setRunning(false)
