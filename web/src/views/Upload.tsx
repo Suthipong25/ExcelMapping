@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Config, type FileInfo, type Kind, type Result } from '../api'
-import type { Files } from '../App'
+import type { Files } from '../router'
 import { int, money } from '../format'
 
 const KINDS: { k: Kind; name: string; uses: string; formula?: string }[] = [
@@ -8,6 +8,30 @@ const KINDS: { k: Kind; name: string; uses: string; formula?: string }[] = [
   { k: 'IR', name: 'Invoice Report', uses: 'ใช้ยอด Total', formula: '= AmtNoVat + AmtVat 0 + AmtVat (คอลัมน์ใหม่)' },
   { k: 'RR', name: 'Receipt Report', uses: 'ใช้ยอด Total' },
 ]
+
+function Processing({ names }: { names: string[] }) {
+  const [sec, setSec] = useState(0)
+  useEffect(() => { const t = setInterval(() => setSec(s => s + 1), 1000); return () => clearInterval(t) }, [])
+  return <main aria-busy="true">
+    <h1>กำลังประมวลผล…</h1>
+    <p className="lead">อ่าน 3 ไฟล์ จับคู่ตาม Job No เขียน Excel แล้วตรวจซ้ำ เสร็จแล้วจะไปหน้าตารางเอง</p>
+    <div className="card stack" style={{ gap: 14 }}>
+      <div className="flow" aria-hidden="true">
+        <div className="docs">{(['SS', 'IR', 'RR'] as Kind[]).map((k, i) => <span key={k} className="doc" style={{ animationDelay: i * 0.25 + 's' }}>{k}</span>)}</div>
+        <div className="track">{[0, 1, 2, 3].map(i => <i key={i} style={{ animationDelay: i * 0.4 + 's' }} />)}</div>
+        <span className="doc out">Job Mapping<small>.xlsx</small></span>
+      </div>
+      <div role="status" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontSize: 14 }}>
+        <span>{names.join(' · ')}</span>
+        <span className="num">ผ่านไป {sec} วินาที{sec >= 15 ? ' (ไฟล์ใหญ่อาจใช้ถึง 1 นาที)' : ''}</span>
+      </div>
+    </div>
+    <div className="sheet" style={{ marginTop: 20, padding: 16 }} aria-hidden="true">
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>{[90, 80, 80, 110].map((w, i) => <div key={i} className="skel" style={{ height: 30, width: w }} />)}</div>
+      {[...Array(8)].map((_, i) => <div key={i} className="skel rise" style={{ height: 18, marginTop: i ? 12 : 0, opacity: 1 - i * 0.09, animationDelay: `${i * 0.08}s, 0s` }} />)}
+    </div>
+  </main>
+}
 
 const UploadIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
 
@@ -69,6 +93,7 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
     : busy ? 'กำลังอ่านไฟล์…'
     : n < 3 ? `ปุ่มกดได้เมื่อครบ 3 ไฟล์ (ตอนนี้ ${n} ไฟล์)` : 'พร้อมประมวลผล ใช้เวลาราว 15 วินาที'
 
+  if (running) return <Processing names={KINDS.map(({ k }) => files[k]?.name ?? k)} />
   return <main>
     <h1>อัปโหลดรายงาน 3 ไฟล์</h1>
     <p className="lead">เลือกหรือลากไฟล์ .xls ทั้ง 3 ไฟล์มาพร้อมกัน แอพรู้เองว่าไฟล์ไหนเป็นรายงานอะไร ไม่ต้องเรียงลำดับ</p>

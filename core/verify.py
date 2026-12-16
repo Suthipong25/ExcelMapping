@@ -150,6 +150,6 @@ def verify(out_path, loaded, meta):
         for t, L in enumerate('GHI'):
             if trow[6 + t].value != '=SUM(%s2:%s%d)' % (L, L, last):
                 P.append('แถว Total คอลัมน์ %s สูตรผิด' % L)
-            if abs(tot[t] - loaded[('SS', 'IR', 'RR')[t]]['info']['net_total']) > 0.01:
-                P.append('ยอดรวมคอลัมน์ %s = %.2f ไม่เท่ายอดท้ายรายงาน' % (L, tot[t]))
+            if abs(tot[t] - loaded[('SS', 'IR', 'RR')[t]]['info']['detail_total']) > 0.01:   # items with a Job No
+                P.append('ยอดรวมคอลัมน์ %s = %.2f ไม่เท่ายอดรายการที่มี Job No' % (L, tot[t]))
     return P[:50]

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type Result, type RunInfo } from '../api'
 import { int, money } from '../format'
 
+const opened = new Map<number, Result>()   // a saved run never changes: fetch each one once per page load
 const when = (x: string) => (x ? new Date(x).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) : '')
 
 export default function History({ onOpen }: { onOpen: (r: Result) => void }) {
@@ -15,14 +16,18 @@ export default function History({ onOpen }: { onOpen: (r: Result) => void }) {
 
   async function open(id: number) {
     setOpening(id)
-    try { onOpen(await api<Result>('/api/runs/' + id)) }
+    try {
+      if (!opened.has(id)) opened.set(id, await api<Result>('/api/runs/' + id))
+      onOpen(opened.get(id)!)
+    }
     catch (e) { setOpening(null); alert((e as Error).message) }
   }
 
   return <main>
     <h1>ประวัติการประมวลผล</h1>
     {err ? <div className="note err">{err}</div>
-      : !runs ? <p className="lead">กำลังโหลด…</p>
+      : !runs ? <div className="card" aria-busy="true"><span className="sr" role="status">กำลังโหลด…</span>
+        {[0, 1, 2, 3, 4].map(i => <div key={i} className="skel" style={{ height: 22, marginTop: i ? 14 : 0 }} />)}</div>
       : <>
         <p className="lead">เก็บไว้ใน Supabase {int(runs.length)} รอบล่าสุด</p>
         {runs.length ? <div className="card scroll"><table className="t" style={{ minWidth: 860 }}>

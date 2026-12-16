@@ -1,22 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { clearSession, getSession, loadConfig, onAuthLost, type Config, type FileInfo, type Kind, type Result } from './api'
+import { clearSession, getSession, loadConfig, onAuthLost, type Config, type FileInfo, type Result } from './api'
+import { go, useHash, type Files } from './router'
 import Upload from './views/Upload'
 import Table from './views/Table'
 import History from './views/History'
 import Login from './views/Login'
 
-export type Files = Partial<Record<Kind, FileInfo & { blob: File }>>
-
-function useHash() {
-  const [h, setH] = useState(location.hash)
-  useEffect(() => {
-    const f = () => setH(location.hash)
-    addEventListener('hashchange', f)
-    return () => removeEventListener('hashchange', f)
-  }, [])
-  return h
-}
-export const go = (h: string) => { location.hash = h }
+const Brand = () => <div className="brand">
+  <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="#1D4E89" /><path d="M8 10h12M8 14h12M8 18h7" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></svg>
+  <b>Job Mapping</b><span>SS · IR · RR</span>
+</div>
 
 const STEPS: [string, string][] = [['upload', '1 อัปโหลด'], ['table', '2 ตาราง']]
 
@@ -54,14 +47,18 @@ export default function App() {
     clearSession(); setSession(null); setLoginMsg(''); setFiles({}); setResult(null); setCurrent(null)
   }
 
-  if (!cfg) return null
+  if (!cfg) return <>   {/* skeleton while /api/config answers (Vercel cold start) */}
+    <header className="top"><div className="bar"><Brand /></div></header>
+    <main aria-busy="true"><span className="sr" role="status">กำลังโหลด…</span>
+      <div className="skel" style={{ height: 34, width: '45%' }} />
+      <div className="skel" style={{ height: 18, width: '70%', marginTop: 14 }} />
+      <div className="skel" style={{ height: 280, marginTop: 24, borderRadius: 'var(--r-lg)' }} />
+    </main>
+  </>
   const steps = cfg.history ? [...STEPS, ['history', 'ประวัติ'] as [string, string]] : STEPS
   return <>
     <header className="top"><div className="bar">
-      <div className="brand">
-        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="#1D4E89" /><path d="M8 10h12M8 14h12M8 18h7" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></svg>
-        <b>Job Mapping</b><span>SS · IR · RR</span>
-      </div>
+      <Brand />
       {view !== 'login' && <div className="who">
         <nav className="steps" aria-label="ขั้นตอน">
           {steps.map(([id, t]) => id === 'upload' || id === 'history' || result

@@ -124,7 +124,7 @@ def detect(ws):
 def read_ss(ws):
     hr, h = find_header(ws, SS_HEAD)
     cJ, cC, cS, cI, cD, cR = (h[k] for k in SS_HEAD)
-    rows, group, warn = [], '', []
+    rows, group, skipped = [], '', []
     for r in range(hr + 1, ws.max_row + 1):
         a = ws.v(r, 1)
         if isinstance(a, str) and a.strip().startswith('Sales Name'):
@@ -134,7 +134,7 @@ def read_ss(ws):
             continue
         job = txt(ws.v(r, cJ))
         if not job:
-            warn.append('SS แถว %d ไม่มี Job No (ข้าม)' % r)
+            skipped.append(ws.v(r, cR))
             continue
         il, dl = split_lines(ws.v(r, cI)), split_lines(ws.v(r, cD))
         n = max(len(il), len(dl))
@@ -143,7 +143,7 @@ def read_ss(ws):
                          group=group, entries=list(zip(il, dl)), val=ws.v(r, cR)))
     tr = find_total_row(ws, 'Net Total', hr + 1)
     net = ws.v(tr, cR) if tr else None
-    return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, warnings=warn)
+    return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, skipped=skipped)
 
 
 def read_ir(ws):
@@ -151,22 +151,22 @@ def read_ir(ws):
     cD, cI, cC, cJ, cRec = (h[k] for k in IR_HEAD[:5])
     parts = [h[k] for k in IR_PARTS]
     cVat, cWh = h.get('Vat'), h.get('W.H Tax')
-    rows, warn = [], []
+    rows, skipped = [], []
     for r in range(hr + 1, ws.max_row + 1):
         if not is_seq(ws.v(r, 1)):
             continue
-        job = txt(ws.v(r, cJ))
-        if not job:
-            warn.append('IR แถว %d ไม่มี Job No (ข้าม)' % r)
-            continue
         pv = [ws.v(r, c) for c in parts]
         total = round(math.fsum(x for x in pv if isnum(x)), 2) if any(isnum(x) for x in pv) else None
+        job = txt(ws.v(r, cJ))
+        if not job:
+            skipped.append(total)
+            continue
         rows.append(dict(row=r, job=job, inv=txt(ws.v(r, cI)), date=txt(ws.v(r, cD)), cust=txt(ws.v(r, cC)),
                          val=total, rec=ws.v(r, cRec),
                          vat=ws.v(r, cVat) if cVat else None, wh=ws.v(r, cWh) if cWh else None))
     tr = find_total_row(ws, 'Net Total', hr + 1)
     net = round(math.fsum(ws.v(tr, c) for c in parts if isnum(ws.v(tr, c))), 2) if tr else None
-    return rows, dict(header_row=hr, job_col=cJ, part_cols=parts, last_part_col=max(parts), net_total=net, warnings=warn)
+    return rows, dict(header_row=hr, job_col=cJ, part_cols=parts, last_part_col=max(parts), net_total=net, skipped=skipped)
 
 
 def read_rr(ws):
@@ -176,7 +176,7 @@ def read_rr(ws):
         raise ReportError('RECEIPT REPORT: ไม่พบหัวบรรทัดที่สอง (Inv No / Receipt Name)')
     cD, cJ, cR = h['Inv Date'], h['Job No'], h['Total']
     cI, cN = h2['Inv No'], h2['Receipt Name']
-    rows, warn, r = [], [], hr2 + 1
+    rows, skipped, r = [], [], hr2 + 1
     while r <= ws.max_row:
         if is_seq(ws.v(r, 1)):                       # main line; the next line holds Inv No + Receipt Name
             job = txt(ws.v(r, cJ))
@@ -184,32 +184,42 @@ def read_rr(ws):
                 rows.append(dict(row=r, job=job, date=txt(ws.v(r, cD)), val=ws.v(r, cR),
                                  inv=txt(ws.v(r + 1, cI)), cust=txt(ws.v(r + 1, cN))))
             else:
-                warn.append('RR แถว %d ไม่มี Job No (ข้าม)' % r)
+                skipped.append(ws.v(r, cR))
             r += 2
         else:
             r += 1
     tr = find_total_row(ws, 'Total Amount', hr2 + 1)
     net = ws.v(tr, cR) if tr else None
-    return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, warnings=warn)
+    return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, skipped=skipped)
 
 
 READERS = {'SS': read_ss, 'IR': read_ir, 'RR': read_rr}
 
 
 def load(path=None, data=None, name=None):
-    """Open one upload -> dict(kind, name, sheet, rows, info). Checks detail total == report's own total line."""
+    """Open one upload -> dict(kind, name, sheet, rows, info). Compares the items with the report's own total line;
+    a difference is a warning, not a stop (the table is still built)."""
     ws = Sheet(path, data)
     kind = detect(ws)
     rows, info = READERS[kind](ws)
     if not rows:
         raise ReportError('%s: ไม่พบแถวข้อมูล' % DOC_NAME[kind])
     tot = round(math.fsum(x['val'] for x in rows if isnum(x['val'])), 2)
+    skip = info.pop('skipped')
+    skip_amt = round(math.fsum(v for v in skip if isnum(v)), 2)
     info['detail_total'] = tot
     net = info['net_total']
-    info['checksum_ok'] = isnum(net) and abs(tot - net) <= 0.005
+    info['checksum_ok'] = isnum(net) and abs(tot + skip_amt - net) <= 0.005   # every item, with or without Job No
+    warn = info['warnings'] = []
+    d, m = DOC_NAME[kind], lambda v: format(v, ',.2f')
+    if skip:
+        warn.append('%s: %s รายการไม่มี Job No ยอด %s ไม่ได้นำมาเทียบ' % (d, format(len(skip), ','), m(skip_amt)))
     if not isnum(net):
-        raise ReportError('%s: ไม่พบแถวยอดรวมท้ายรายงาน' % DOC_NAME[kind])
-    if not info['checksum_ok']:
-        raise ReportError('%s: ยอดรายละเอียด %s ไม่เท่ากับยอดท้ายรายงาน %s'
-                          % (DOC_NAME[kind], format(tot, ',.2f'), format(net, ',.2f')))
+        if ws.max_row >= 16384:                     # the export tool cuts .xls at 2^14 rows, dropping the total line
+            warn.append('%s: ไฟล์ถูกตัดที่ %s แถว ข้อมูลอาจไม่ครบ ถ้าต้องการครบให้ export ใหม่โดยเลือกช่วงวันที่ให้แคบลง'
+                        % (d, format(ws.max_row, ',')))
+        else:
+            warn.append('%s: ไม่พบแถวยอดรวมท้ายรายงาน จึงไม่ได้ตรวจยอดรวม' % d)
+    elif not info['checksum_ok']:
+        warn.append('%s: ยอดรายการรวมกัน %s ไม่เท่ากับยอดท้ายรายงาน %s' % (d, m(tot + skip_amt), m(net)))
     return dict(kind=kind, name=name or path, sheet=ws, rows=rows, info=info)

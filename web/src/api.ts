@@ -7,9 +7,9 @@ export type Row = [job: string, docs: string, inv: string, cust: string, date: s
   ss: number | null, ir: number | null, rr: number | null, diff: number | null, color: Color, ssHasInv: boolean]
 
 export interface Amount { count: number; amount: number }
-export interface FileInfo { kind: Kind; name: string; rows: number; jobs: number; total: number; report_total: number }
+export interface FileInfo { kind: Kind; name: string; rows: number; jobs: number; total: number; report_total: number | null }
 export interface Summary {
-  files: Record<Kind, { name: string; total: number; report_total: number }>
+  files: Record<Kind, { name: string; total: number; report_total: number | null }>
   jobs: number
   color: Record<Color, number>
   warnings: string[]

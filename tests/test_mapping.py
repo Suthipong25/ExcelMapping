@@ -102,3 +102,17 @@ class RealFiles(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+NOV_RR = os.path.join(SAMPLES, '2026.11_receipt report.xls')
+
+
+@unittest.skipUnless(os.path.exists(NOV_RR), 'sample ' + NOV_RR + ' not found')
+class NoJobRows(unittest.TestCase):
+    def test_items_without_job_warn_instead_of_stop(self):
+        x = load(NOV_RR)
+        self.assertTrue(x['info']['checksum_ok'])          # items with + without Job No = report total
+        self.assertEqual(x['info']['net_total'], 187541902.46)
+        self.assertEqual(x['info']['detail_total'], 181150549.05)
+        self.assertEqual(len(x['info']['warnings']), 1)
+        self.assertIn('2,652 รายการไม่มี Job No ยอด 6,391,353.41', x['info']['warnings'][0])

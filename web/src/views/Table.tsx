@@ -1,6 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { download, type Result } from '../api'
-import { go } from '../App'
+import { go } from '../router'
 import { int, money } from '../format'
 
 const PAGE = 100
@@ -14,7 +14,6 @@ function Download({ result }: { result: Result }) {
 export default function Table({ result, filter, fromHistory }: { result: Result; filter: string; fromHistory: boolean }) {
   const [q, setQ] = useState('')
   const dq = useDeferredValue(q)
-  const [page, setPage] = useState(0)
   const vp = useRef<HTMLDivElement>(null)
   const color = filter in COLOR_TH ? filter : 'all'
 
@@ -28,12 +27,14 @@ export default function Table({ result, filter, fromHistory }: { result: Result;
     return result.rows.filter(r => (color === 'all' || r[10] === color) && (!s || [r[0], r[2], r[3], r[5]].some(x => x.toLowerCase().includes(s))))
   }, [result, color, dq])
   const totals = useMemo(() => [6, 7, 8].map(i => rows.reduce((a, r) => a + ((r[i] as number | null) ?? 0), 0)), [rows])
-  useEffect(() => setPage(0), [color, dq])
+  const key = color + '\n' + dq
+  const [pg, setPg] = useState({ key, n: 0 })   // page belongs to one filter: a new filter starts at page 1 in the same render
+  const page = pg.key === key ? pg.n : 0
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE))
   const p = Math.min(page, pages - 1)
   const part = rows.slice(p * PAGE, (p + 1) * PAGE)
-  const turn = (d: number) => { setPage(p + d); vp.current?.scrollTo(0, 0) }
+  const turn = (d: number) => { setPg({ key, n: p + d }); vp.current?.scrollTo(0, 0) }
   const setFilter = (f: string) => go('#/table?' + encodeURIComponent(f))
 
   return <main className="wide"><div className="stack" style={{ gap: 12 }}>
