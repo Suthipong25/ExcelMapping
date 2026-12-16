@@ -157,23 +157,33 @@ def write(loaded, mapping, out_path):
 
     top = Alignment(vertical='top', wrap_text=True)
     right = Alignment(vertical='top', horizontal='right')
+    look = {}                                                # (kind, fill) -> style ids, built once from a scratch cell
+
+    def styled(cell, kind, fill=None):
+        key = (kind, fill)
+        if key not in look:
+            t = ws.cell(1, 30)
+            t.font, t.border = arial, border
+            t.alignment, t.number_format = (top, 'General') if kind == 'text' else (right, '#,##0.00')
+            if fill:
+                t.fill = PatternFill('solid', fgColor=fill)
+            look[key] = copy(t._style)
+            ws._cells.pop((1, 30))                           # drop the scratch cell
+        cell._style = copy(look[key])                        # same as setting font/border/... but no re-hashing
+
     for idx, m in enumerate(mapping):
         r = idx + 2
         for c, v in enumerate([m['job'], m['docs'], m['inv'], m['cust'], m['date'], m['sales']], 1):
-            cell = ws.cell(r, c, v)
-            cell.font, cell.border, cell.alignment = arial, border, top
+            styled(ws.cell(r, c, v), 'text')
         for t, k in enumerate(('SS', 'IR', 'RR')):          # live SUMIFS on sheets 1-3
             cell = ws.cell(r, 7 + t)
-            cell.font, cell.border, cell.alignment, cell.number_format = arial, border, right, '#,##0.00'
+            styled(cell, 'num', m['fill'] if m['n'] == 1 and m['rev'][t] is not None else None)
             if m['rev'][t] is not None:
                 cell.value = '=SUMIFS(%s,%s,$A%d)' % (rng(k, cols[k]['val_col']), rng(k, cols[k]['job_col']), r)
-                if m['n'] == 1:
-                    cell.fill = PatternFill('solid', fgColor=m['fill'])
         d = ws.cell(r, 10)
-        d.font, d.border, d.alignment, d.number_format = arial, border, right, '#,##0.00'
+        styled(d, 'num', m['fill'])
         if m['fill']:
             d.value = '=IF(COUNT(G{0}:I{0})>=2,ROUND(MAX(G{0}:I{0})-MIN(G{0}:I{0}),2),IF(COUNT(G{0}:I{0})=1,SUM(G{0}:I{0}),""))'.format(r)
-            d.fill = PatternFill('solid', fgColor=m['fill'])
         lines = max(_est_lines(m['inv'], 16), _est_lines(m['date'], 12), _est_lines(m['cust'], 40))
         ws.row_dimensions[r].height = 13.5 * lines + 1.5
 
