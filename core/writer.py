@@ -63,7 +63,7 @@ class _Styles:
 def copy_sheet(src, wb, title, insert_after=None):
     """Copy values + styles + widths/heights + merges. insert_after=col -> leave an empty column after it (1-based)."""
     ws = wb.create_sheet(title)
-    xs, styles = src.xs, _Styles(src.book)
+    xs, styles, done = src.xs, _Styles(src.book), {}
     shift = (lambda c: c + 1 if c > insert_after else c) if insert_after else (lambda c: c)
     for r in range(src.max_row):
         for c in range(src.max_column):
@@ -76,10 +76,14 @@ def copy_sheet(src, wb, title, insert_after=None):
                 d.value = v
                 if isinstance(v, str) and v.startswith('='):
                     d.data_type = 's'                         # keep literal text, never a formula
+            if xf in done:                                    # same xlrd style as an earlier cell: reuse its style ids
+                d._style = copy(done[xf])                     # (openpyxl hashes every style object on assignment: slow)
+                continue
             font, align, fill, border, fmt = styles.get(xf)
             d.font, d.alignment, d.border, d.number_format = font, align, border, fmt
             if fill:
                 d.fill = fill
+            done[xf] = copy(d._style)
     for c, info in xs.colinfo_map.items():
         ws.column_dimensions[get_column_letter(shift(c + 1))].width = info.width / 256
     for r, info in xs.rowinfo_map.items():
