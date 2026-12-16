@@ -6,7 +6,7 @@ from .writer import write
 
 
 def by_kind(loaded_list):
-    """List of readers.load() results -> {'SS','IR','RR'}; each kind exactly once."""
+    """List of readers.load() results -> {'SS','IR','RR'} (+ optional 'OS'); each kind at most once."""
     out = {}
     for x in loaded_list:
         if x['kind'] in out:
@@ -20,7 +20,8 @@ def by_kind(loaded_list):
 
 def process(loaded, out_path):
     """loaded = by_kind(...). Writes out_path and verifies it; raises ReportError if verification fails."""
-    mapping = build_mapping(loaded['SS']['rows'], loaded['IR']['rows'], loaded['RR']['rows'])
+    mapping = build_mapping(loaded['SS']['rows'], loaded['IR']['rows'], loaded['RR']['rows'],
+                            loaded['OS']['rows'] if 'OS' in loaded else ())
     meta = write(loaded, mapping, out_path)
     problems = verify(out_path, loaded, meta)
     if problems:

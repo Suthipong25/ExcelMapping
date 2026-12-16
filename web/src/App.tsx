@@ -71,7 +71,7 @@ export default function App() {
 
     {view === 'login' && <Login message={loginMsg} onSignedIn={s => { setSession(s); setLoginMsg(''); go('#/upload') }} />}
     {view === 'upload' && <Upload cfg={cfg} files={files} onFile={onFile} running={running} setRunning={setRunning} current={current} onResult={showResult} />}
-    {view === 'table' && result && <Table result={result} filter={decodeURIComponent(arg) || 'all'} fromHistory={result !== current} />}
+    {view === 'table' && result && <Table result={result} filter={decodeURIComponent(arg) || 'all'} fromHistory={result !== current} onNew={() => { setFiles({}); setResult(null); setCurrent(null); go('#/upload') }} />}
     {view === 'history' && <History onOpen={r => showResult(r, false)} />}
   </>
 }

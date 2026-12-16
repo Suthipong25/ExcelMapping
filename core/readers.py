@@ -4,7 +4,7 @@ import re
 
 import xlrd
 
-DOC_NAME = {'SS': 'SUMMARY SHIPMENT', 'IR': 'INVOICE REPORT', 'RR': 'RECEIPT REPORT'}
+DOC_NAME = {'SS': 'SUMMARY SHIPMENT', 'IR': 'INVOICE REPORT', 'RR': 'RECEIPT REPORT', 'OS': 'OVERSEA LIST'}
 IR_PARTS = ['AmtNoVat', 'AmtVat 0', 'AmtVat']          # IR Total = sum of these (DESIGN.md 2)
 
 
@@ -107,6 +107,7 @@ def find_total_row(ws, prefix, first_row):
 SS_HEAD = ['Job No', 'Customer Name', 'Salesman', 'Inv No', 'Inv Date', 'Revenue']
 IR_HEAD = ['Invoice Date', 'Invoice No', 'Customer Name', 'Job No', 'Rec. Amt.'] + IR_PARTS
 RR_HEAD = ['Inv Date', 'Job No', 'Total', 'Rec. Amt.']
+OS_HEAD = ['No.', 'Tax Invoice No.', 'Voucher No.', 'Job No', 'Amount']
 
 
 def detect(ws):
@@ -117,13 +118,16 @@ def detect(ws):
         return 'IR'
     if find_header(ws, RR_HEAD)[0]:
         return 'RR'
-    raise ReportError('ไม่พบหัวตารางของ SUMMARY SHIPMENT / INVOICE REPORT / RECEIPT REPORT ในไฟล์นี้')
+    if find_header(ws, OS_HEAD)[0]:
+        return 'OS'
+    raise ReportError('ไม่พบหัวตารางของ SUMMARY SHIPMENT / INVOICE REPORT / RECEIPT REPORT / OVERSEA LIST ในไฟล์นี้')
 
 
 # ----------------------------------------------------------------------------- readers
 def read_ss(ws):
     hr, h = find_header(ws, SS_HEAD)
     cJ, cC, cS, cI, cD, cR = (h[k] for k in SS_HEAD)
+    cP = h.get('Net Profit')                         # older exports may not have it
     rows, group, skipped = [], '', []
     for r in range(hr + 1, ws.max_row + 1):
         a = ws.v(r, 1)
@@ -140,7 +144,8 @@ def read_ss(ws):
         n = max(len(il), len(dl))
         il += [''] * (n - len(il)); dl += [''] * (n - len(dl))
         rows.append(dict(row=r, job=job, cust=txt(ws.v(r, cC)), salesman=txt(ws.v(r, cS)),
-                         group=group, entries=list(zip(il, dl)), val=ws.v(r, cR)))
+                         group=group, entries=list(zip(il, dl)), val=ws.v(r, cR),
+                         profit=ws.v(r, cP) if cP else None))
     tr = find_total_row(ws, 'Net Total', hr + 1)
     net = ws.v(tr, cR) if tr else None
     return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, skipped=skipped)
@@ -193,7 +198,26 @@ def read_rr(ws):
     return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, skipped=skipped)
 
 
-READERS = {'SS': read_ss, 'IR': read_ir, 'RR': read_rr}
+def read_os(ws):
+    hr, h = find_header(ws, OS_HEAD)
+    cN, cT, cV, cJ, cA = (h[k] for k in OS_HEAD)
+    rows, skipped = [], []
+    for r in range(hr + 1, ws.max_row + 1):
+        if not is_seq(ws.v(r, 1)):
+            continue
+        job = txt(ws.v(r, cJ))
+        if not job:
+            skipped.append(ws.v(r, cA))
+            continue
+        no = txt(ws.v(r, cN))
+        rows.append(dict(row=r, job=job, no=no, dncn=re.match(r'[A-Za-z]*', no).group().upper(),
+                         tax=txt(ws.v(r, cT)), voucher=txt(ws.v(r, cV)), val=ws.v(r, cA)))
+    tr = find_total_row(ws, 'Total', hr + 1)
+    net = ws.v(tr, cA) if tr else None
+    return rows, dict(header_row=hr, job_col=cJ, val_col=cA, net_total=net, skipped=skipped)
+
+
+READERS = {'SS': read_ss, 'IR': read_ir, 'RR': read_rr, 'OS': read_os}
 
 
 def load(path=None, data=None, name=None):

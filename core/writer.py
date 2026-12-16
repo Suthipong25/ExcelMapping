@@ -1,4 +1,4 @@
-"""Write the merged .xlsx: sheets 1-3 = copies of the uploads (IR gets a Total column), sheet 4 = Job Mapping."""
+"""Write the merged .xlsx: one sheet per upload (IR gets a Total column; OVERSEA LIST if uploaded), last = Job Mapping."""
 import math
 from copy import copy
 import os
@@ -11,8 +11,11 @@ from openpyxl.utils import get_column_letter
 
 MAP_SHEET = 'Job Mapping'
 HEADERS = ['Job No', 'Ref.Doc', 'INV. NO', 'Customer Name', 'INV. Date', 'Sales',
-           'SS : Revenue', 'IR : Revenue', 'RR : Revenue', 'Diff']
-WIDTHS = [17, 58, 16, 42, 13, 24, 18, 18, 18, 18]
+           'Tax Inv No', 'Voucher No', 'DN/CN', 'DN No. / CN No.',
+           'SS : Revenue', 'IR : Revenue', 'RR : Revenue', 'Diff', 'Net Profit']
+WIDTHS = [17, 58, 16, 42, 13, 24, 16, 16, 9, 16, 18, 18, 18, 18, 18]
+VAL = 11                                     # first amount column (K): SS, IR, RR, then Diff, Net Profit
+LAST = get_column_letter(len(HEADERS))
 H_ALIGN = {1: 'left', 2: 'center', 3: 'right', 4: 'fill', 5: 'justify', 6: 'centerContinuous'}
 V_ALIGN = {0: 'top', 1: 'center', 2: 'bottom', 3: 'justify'}
 BORDER = {1: 'thin', 2: 'medium', 3: 'dashed', 4: 'dotted', 5: 'thick', 6: 'double', 7: 'hair'}
@@ -119,11 +122,11 @@ def _est_lines(cell, chars):
 
 
 def write(loaded, mapping, out_path):
-    """loaded = {'SS'|'IR'|'RR': readers.load(...)}. Returns dict(names, value cols) used by verify."""
+    """loaded = {'SS'|'IR'|'RR'[|'OS']: readers.load(...)}. Returns dict(names, value cols) used by verify."""
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     names, cols = [], {}
-    for k in ('SS', 'IR', 'RR'):
+    for k in [k for k in ('SS', 'IR', 'RR', 'OS') if k in loaded]:
         nm = sheet_name(loaded[k]['name'])
         if nm in names or nm == MAP_SHEET:
             nm = (nm[:28] + ' ' + k)[:31]
@@ -162,53 +165,60 @@ def write(loaded, mapping, out_path):
     def styled(cell, kind, fill=None):
         key = (kind, fill)
         if key not in look:
-            t = ws.cell(1, 30)
+            t = ws.cell(1, 50)
             t.font, t.border = arial, border
             t.alignment, t.number_format = (top, 'General') if kind == 'text' else (right, '#,##0.00')
             if fill:
                 t.fill = PatternFill('solid', fgColor=fill)
             look[key] = copy(t._style)
-            ws._cells.pop((1, 30))                           # drop the scratch cell
+            ws._cells.pop((1, 50))                           # drop the scratch cell
         cell._style = copy(look[key])                        # same as setting font/border/... but no re-hashing
 
     for idx, m in enumerate(mapping):
         r = idx + 2
-        for c, v in enumerate([m['job'], m['docs'], m['inv'], m['cust'], m['date'], m['sales']], 1):
+        for c, v in enumerate([m['job'], m['docs'], m['inv'], m['cust'], m['date'], m['sales'],
+                               m['tax'], m['voucher'], m['dncn'], m['dn_no']], 1):
             styled(ws.cell(r, c, v), 'text')
         for t, k in enumerate(('SS', 'IR', 'RR')):          # live SUMIFS on sheets 1-3
-            cell = ws.cell(r, 7 + t)
+            cell = ws.cell(r, VAL + t)
             styled(cell, 'num', m['fill'] if m['n'] == 1 and m['rev'][t] is not None else None)
             if m['rev'][t] is not None:
                 cell.value = '=SUMIFS(%s,%s,$A%d)' % (rng(k, cols[k]['val_col']), rng(k, cols[k]['job_col']), r)
-        d = ws.cell(r, 10)
+        d = ws.cell(r, VAL + 3)
         styled(d, 'num', m['fill'])
         if m['fill']:
-            d.value = '=IF(COUNT(G{0}:I{0})>=2,ROUND(MAX(G{0}:I{0})-MIN(G{0}:I{0}),2),IF(COUNT(G{0}:I{0})=1,SUM(G{0}:I{0}),""))'.format(r)
-        lines = max(_est_lines(m['inv'], 16), _est_lines(m['date'], 12), _est_lines(m['cust'], 40))
+            d.value = '=IF(COUNT(K{0}:M{0})>=2,ROUND(MAX(K{0}:M{0})-MIN(K{0}:M{0}),2),IF(COUNT(K{0}:M{0})=1,SUM(K{0}:M{0}),""))'.format(r)
+        styled(ws.cell(r, VAL + 4, m['profit']), 'num')
+        lines = max(_est_lines(m['inv'], 16), _est_lines(m['date'], 12), _est_lines(m['cust'], 40), _est_lines(m['dn_no'], 16))
         ws.row_dimensions[r].height = 13.5 * lines + 1.5
 
     last = len(mapping) + 1
     tr = last + 1
     ws.cell(tr, 1, 'Total')
-    for c in range(1, 11):
+    for c in range(1, len(HEADERS) + 1):
         cell = ws.cell(tr, c)
         cell.font = bold
         cell.border = Border(left=thin, right=thin, top=Side(style='medium'), bottom=Side(style='medium'))
-    for c in (7, 8, 9):
+    for c in (VAL, VAL + 1, VAL + 2, VAL + 4):
         L = get_column_letter(c)
         cell = ws.cell(tr, c, '=SUM(%s2:%s%d)' % (L, L, last))
         cell.number_format, cell.alignment = '#,##0.00', Alignment(horizontal='right')
 
-    for col, w in zip('ABCDEFGHIJ', WIDTHS):
-        ws.column_dimensions[col].width = w
+    for c, w in enumerate(WIDTHS, 1):
+        ws.column_dimensions[get_column_letter(c)].width = w
     ws.freeze_panes = 'B2'
-    ws.auto_filter.ref = 'A1:J%d' % last
+    ws.auto_filter.ref = 'A1:%s%d' % (LAST, last)
     notes = {
-        'G': 'Revenue ของ SUMMARY SHIPMENT ของ Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
-        'H': 'ผลรวม Total (AmtNoVat + AmtVat 0 + AmtVat) ทุกแถวของ INVOICE REPORT ที่เป็น Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
-        'I': 'ผลรวม Total ทุกรายการของ RECEIPT REPORT ที่เป็น Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
-        'J': 'มีค่า 2-3 เอกสาร: ค่ามากสุด - ค่าน้อยสุด (ปัด 2 ตำแหน่ง) 0 = เขียว, ไม่ใช่ 0 = เหลือง\n'
+        'G': 'Tax Invoice No. จาก OVERSEA LIST (1 บรรทัดต่อ 1 รายการของ Job นี้)',
+        'H': 'Voucher No. จาก OVERSEA LIST',
+        'I': 'DN = เดบิต (Debit Note), CN = เครดิต (Credit Note) จากตัวอักษรหน้าเลข No. ของ OVERSEA LIST',
+        'J': 'No. ของ OVERSEA LIST (เลข DN / CN)',
+        'K': 'Revenue ของ SUMMARY SHIPMENT ของ Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
+        'L': 'ผลรวม Total (AmtNoVat + AmtVat 0 + AmtVat) ทุกแถวของ INVOICE REPORT ที่เป็น Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
+        'M': 'ผลรวม Total ทุกรายการของ RECEIPT REPORT ที่เป็น Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
+        'N': 'มีค่า 2-3 เอกสาร: ค่ามากสุด - ค่าน้อยสุด (ปัด 2 ตำแหน่ง) 0 = เขียว, ไม่ใช่ 0 = เหลือง\n'
              'มีค่าเอกสารเดียว: แสดงค่านั้น สีแดง (เทียบไม่ได้)',
+        'O': 'ผลรวม Net Profit ของ SUMMARY SHIPMENT ของ Job No นี้',
     }
     for col, t in notes.items():
         cm = Comment(t, 'Job Mapping')

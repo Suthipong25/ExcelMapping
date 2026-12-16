@@ -3,11 +3,13 @@ import { api, packed, type Config, type FileInfo, type Kind, type Result } from 
 import type { Files } from '../router'
 import { int, money } from '../format'
 
-const KINDS: { k: Kind; name: string; uses: string; formula?: string }[] = [
+const KINDS: { k: Kind; name: string; uses: string; formula?: string; optional?: boolean }[] = [
   { k: 'SS', name: 'Summary Shipment', uses: 'ใช้ยอด Revenue' },
   { k: 'IR', name: 'Invoice Report', uses: 'ใช้ยอด Total', formula: '= AmtNoVat + AmtVat 0 + AmtVat (คอลัมน์ใหม่)' },
   { k: 'RR', name: 'Receipt Report', uses: 'ใช้ยอด Total' },
+  { k: 'OS', name: 'Oversea List', uses: 'ไม่บังคับ · ใช้ Tax Inv No, Voucher No, DN/CN', optional: true },
 ]
+const REQUIRED = KINDS.filter(x => !x.optional)
 
 function Processing({ names }: { names: string[] }) {
   const [sec, setSec] = useState(0)
@@ -78,9 +80,9 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
     setRunning(true)
     setErrs([])
     try {
-      const list = KINDS.map(({ k }) => files[k]!.blob)
+      const list = KINDS.flatMap(({ k }) => files[k] ? [files[k]!.blob] : [])
       const p = await packed(new Blob(list))
-      if (p.body.size > cfg.max_body) throw new Error(`3 ไฟล์รวมกันหลังบีบอัดยัง ${(p.body.size / 1e6).toFixed(1)} MB เกินที่ส่งได้ ${(cfg.max_body / 1e6).toFixed(1)} MB ให้ export ช่วงวันที่ให้แคบลง`)
+      if (p.body.size > cfg.max_body) throw new Error(`ไฟล์รวมกันหลังบีบอัดยัง ${(p.body.size / 1e6).toFixed(1)} MB เกินที่ส่งได้ ${(cfg.max_body / 1e6).toFixed(1)} MB ให้ export ช่วงวันที่ให้แคบลง`)
       onResult(await api<Result>('/api/process', {
         method: 'POST', body: p.body,
         headers: { ...p.headers, 'X-Files': encodeURIComponent(JSON.stringify(list.map(f => ({ name: f.name, size: f.size })))) },
@@ -89,7 +91,7 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
     setRunning(false)
   }
 
-  const n = Object.keys(files).length
+  const n = REQUIRED.filter(({ k }) => files[k]).length
   const hint = running ? 'อ่าน จับคู่ เขียน Excel และตรวจซ้ำ'
     : busy ? 'กำลังอ่านไฟล์…'
     : n < 3 ? `ปุ่มกดได้เมื่อครบ 3 ไฟล์ (ตอนนี้ ${n} ไฟล์)` : 'พร้อมประมวลผล ใช้เวลาราว 15 วินาที'
@@ -97,7 +99,7 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
   if (running) return <Processing names={KINDS.map(({ k }) => files[k]?.name ?? k)} />
   return <main>
     <h1>อัปโหลดรายงาน 3 ไฟล์</h1>
-    <p className="lead">เลือกหรือลากไฟล์ .xls ทั้ง 3 ไฟล์มาพร้อมกัน แอพรู้เองว่าไฟล์ไหนเป็นรายงานอะไร ไม่ต้องเรียงลำดับ</p>
+    <p className="lead">เลือกหรือลากไฟล์ .xls ทั้ง 3 ไฟล์มาพร้อมกัน (เพิ่ม Oversea List ได้ถ้ามี) แอพรู้เองว่าไฟล์ไหนเป็นรายงานอะไร ไม่ต้องเรียงลำดับ</p>
     <div className={'upbox' + (over ? ' over' : '')}>
       <label htmlFor="picker" className="dropzone">
         <span className="cta-icon big"><UploadIcon /></span>
@@ -105,14 +107,14 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
         <span>หรือ <u>กดเพื่อเลือกไฟล์</u> (กด Ctrl ค้างเพื่อเลือกหลายไฟล์)</span>
       </label>
       <ul className="filelist" aria-label="สถานะไฟล์">
-        {KINDS.map(({ k, name, uses, formula }) => {
+        {KINDS.map(({ k, name, uses, formula, optional }) => {
           const f = files[k]
           return <li key={k} className={f ? 'done' : ''}>
             <span className="badge" aria-hidden="true">{f ? '✓' : k}</span>
             <span className="name"><b>{name}</b><span>{k} · {uses}{formula && <> <span className="formula">{formula}</span></>}</span></span>
             <span className="fileinfo">{f
               ? <><span className="fn">{f.name}</span><span>{int(f.jobs)} Job · <span className="num">{money(f.total)}</span></span></>
-              : <span className="pill">รอไฟล์</span>}</span>
+              : <span className="pill">{optional ? 'ไม่บังคับ' : 'รอไฟล์'}</span>}</span>
           </li>
         })}
       </ul>
@@ -123,7 +125,7 @@ export default function Upload({ cfg, files, onFile, running, setRunning, curren
     <div className="actions">
       <button type="button" className="btn primary big" disabled={n < 3 || busy > 0 || running} onClick={run}>
         {running && <span className="spin" aria-hidden="true" />}{running ? 'กำลังประมวลผล…' : 'ประมวลผล'}</button>
-      <span className="progress" aria-hidden="true">{KINDS.map(({ k }) => <i key={k} className={files[k] ? 'on' : ''} />)}</span>
+      <span className="progress" aria-hidden="true">{REQUIRED.map(({ k }) => <i key={k} className={files[k] ? 'on' : ''} />)}</span>
       <span role="status">{hint}</span>
     </div>
   </main>

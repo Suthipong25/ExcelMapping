@@ -10,7 +10,7 @@ from openpyxl.utils import column_index_from_string
 
 from .mapping import GREEN, RED, YELLOW
 from .readers import IR_PARTS, find_header, is_seq, isnum
-from .writer import HEADERS, MAP_SHEET
+from .writer import HEADERS, MAP_SHEET, VAL
 
 SUMIFS = re.compile(r"^=SUMIFS\('(.+)'!\$([A-Z]+)\$1:\$[A-Z]+\$(\d+),'(.+)'!\$([A-Z]+)\$1:\$[A-Z]+\$\d+,\$A(\d+)\)$")
 ADD = re.compile(r'^=([A-Z]+\d+(?:\+[A-Z]+\d+)*)$')
@@ -36,6 +36,14 @@ def _expected(loaded):
             else:
                 tot.setdefault(job.strip(), [])
         out[k] = {j: (round(sum(v), 2) if v else None) for j, v in tot.items()}
+    ws = loaded['SS']['sheet']                             # Net Profit (optional column)
+    hr, h = find_header(ws, ['Job No', 'Net Profit'])
+    prof = collections.defaultdict(list)
+    for r in range(hr + 1, ws.max_row + 1) if hr else ():
+        job, v = ws.v(r, h['Job No']), ws.v(r, h['Net Profit'])
+        if is_seq(ws.v(r, 1)) and isinstance(job, str) and job.strip() and isnum(v):
+            prof[job.strip()].append(v)
+    out['profit'] = {j: round(sum(v), 2) for j, v in prof.items()}
     return out
 
 
@@ -46,8 +54,8 @@ def verify(out_path, loaded, meta):
         P.append('ชื่อ/ลำดับ sheet ผิด: %s' % wb.sheetnames)
         return P
 
-    # ---- sheets 1-3 identical to the uploads (IR: one column inserted after AmtVat)
-    for k, nm in zip(('SS', 'IR', 'RR'), meta['names']):
+    # ---- upload sheets identical to the uploads (IR: one column inserted after AmtVat)
+    for k, nm in zip([k for k in ('SS', 'IR', 'RR', 'OS') if k in loaded], meta['names']):
         src, ws = loaded[k]['sheet'], wb[nm]
         ins = loaded[k]['info']['last_part_col'] if k == 'IR' else None
         bad = 0
@@ -95,8 +103,9 @@ def verify(out_path, loaded, meta):
     exp = _expected(loaded)
     allj = set(exp['SS']) | set(exp['IR']) | set(exp['RR'])
     ws = wb[MAP_SHEET]
-    if [ws.cell(1, c).value for c in range(1, 11)] != HEADERS or ws.max_column != 10:
-        P.append('หัวคอลัมน์ Job Mapping ไม่ตรง 10 คอลัมน์ที่กำหนด')
+    if [ws.cell(1, c).value for c in range(1, len(HEADERS) + 1)] != HEADERS or ws.max_column != len(HEADERS):
+        P.append('หัวคอลัมน์ Job Mapping ไม่ตรง %d คอลัมน์ที่กำหนด' % len(HEADERS))
+    V = VAL - 1                                            # 0-based index of SS : Revenue in a row tuple
     rows = list(ws.iter_rows(min_row=2, max_row=ws.max_row))
     trow = rows.pop() if rows and rows[-1][0].value == 'Total' else None
     if trow is None:
@@ -115,14 +124,14 @@ def verify(out_path, loaded, meta):
             P.append('%s Ref.Doc ไม่ตรง' % j)
         got = []
         for t in range(3):
-            f = r[6 + t].value
+            f = r[V + t].value
             if f is None:
                 g = None
             else:
                 idx = sumifs(f)
                 g = None if idx == 'bad' else round(idx.get(j.upper(), 0.0), 2)
                 if idx == 'bad':
-                    P.append('%s สูตรคอลัมน์ %s ผิดรูปแบบ' % (j, 'GHI'[t]))
+                    P.append('%s สูตรคอลัมน์ %s ผิดรูปแบบ' % (j, 'KLM'[t]))
             got.append(g)
             if (e[t] is None) != (g is None) or (g is not None and abs(e[t] - g) > 0.005):
                 P.append('%s ยอด %s = %r ควรเป็น %r' % (j, ('SS', 'IR', 'RR')[t], g, e[t]))
@@ -135,20 +144,23 @@ def verify(out_path, loaded, meta):
             ef = GREEN if round(present[0], 2) == 0 else RED
         else:
             ef = None
-        fill = r[9].fill.fgColor.rgb[-6:] if r[9].fill.fill_type else None
+        fill = r[V + 3].fill.fgColor.rgb[-6:] if r[V + 3].fill.fill_type else None
         if fill != ef:
             P.append('%s สีช่อง Diff %s ควรเป็น %s' % (j, fill, ef))
-        if (r[9].value is None) != (ef is None):
+        if (r[V + 3].value is None) != (ef is None):
             P.append('%s ช่อง Diff ไม่ตรงกฎ' % j)
         for t in range(3):
-            f = r[6 + t].fill.fgColor.rgb[-6:] if r[6 + t].fill.fill_type else None
+            f = r[V + t].fill.fgColor.rgb[-6:] if r[V + t].fill.fill_type else None
             want = ef if (len(present) == 1 and got[t] is not None) else None
             if f != want:
                 P.append('%s สีช่อง %s ไม่ตรงกฎ' % (j, ('SS', 'IR', 'RR')[t]))
+        p, ep = r[V + 4].value, exp['profit'].get(j)
+        if (p is None) != (ep is None) or (p is not None and abs(p - ep) > 0.005):
+            P.append('%s Net Profit = %r ควรเป็น %r' % (j, p, ep))
     if trow is not None:
         last = len(rows) + 1
-        for t, L in enumerate('GHI'):
-            if trow[6 + t].value != '=SUM(%s2:%s%d)' % (L, L, last):
+        for t, L in enumerate('KLM'):
+            if trow[V + t].value != '=SUM(%s2:%s%d)' % (L, L, last):
                 P.append('แถว Total คอลัมน์ %s สูตรผิด' % L)
             if abs(tot[t] - loaded[('SS', 'IR', 'RR')[t]]['info']['detail_total']) > 0.01:   # items with a Job No
                 P.append('ยอดรวมคอลัมน์ %s = %.2f ไม่เท่ายอดรายการที่มี Job No' % (L, tot[t]))

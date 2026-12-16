@@ -9,7 +9,7 @@
   --shadow:0 1px 2px rgba(23,25,28,.04),0 10px 28px -16px rgba(23,25,28,.18);
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:'Taviraj',serif;font-size:15px;line-height:1.6}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'IBM Plex Sans Thai',sans-serif;font-size:15px;line-height:1.6}
 ::selection{background:var(--accent-line);color:var(--ink)}
 *{scrollbar-color:#C6C2B8 transparent;scrollbar-width:thin}
 a{color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent-d)}
@@ -125,7 +125,7 @@ table.t td.num,table.t th.num{text-align:right}
 .search input{border:none;outline:none;font:inherit;font-size:14px;width:100%;background:transparent}
 .sheet{border:1px solid var(--line);border-radius:var(--r-lg);background:#fff;overflow:hidden;box-shadow:var(--shadow)}
 .sheet .vp{max-height:calc(100vh - 270px);min-height:320px;overflow:auto}
-table.xl{border-collapse:separate;border-spacing:0;width:100%;min-width:1180px;font-size:13px;line-height:1.4;color:var(--ink);font-variant-numeric:tabular-nums}
+table.xl{border-collapse:separate;border-spacing:0;width:100%;min-width:1700px;font-size:13px;line-height:1.4;color:var(--ink);font-variant-numeric:tabular-nums}
 table.xl th,table.xl td{border-bottom:1px solid var(--line);padding:9px 12px;vertical-align:top;white-space:pre-line;text-align:left}
 table.xl thead th{position:sticky;top:0;z-index:1;background:var(--panel);color:var(--muted);font-weight:600;font-size:12px;vertical-align:middle;border-bottom:1px solid var(--line-strong)}
 table.xl tbody tr:hover>*{background:#F7F9FC}

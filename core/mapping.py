@@ -8,11 +8,13 @@ GREEN, YELLOW, RED = '92D050', 'FFFF00', 'FF5050'
 COLOR = {GREEN: 'green', YELLOW: 'yellow', RED: 'red', None: 'none'}
 
 
-def build_mapping(ss_rows, ir_rows, rr_rows):
+def build_mapping(ss_rows, ir_rows, rr_rows, os_rows=()):
     S, I, R = (collections.OrderedDict() for _ in range(3))
     for x in ss_rows: S.setdefault(jkey(x['job']), []).append(x)
     for x in ir_rows: I.setdefault(jkey(x['job']), []).append(x)
     for x in rr_rows: R.setdefault(jkey(x['job']), []).append(x)
+    O = {}                                                    # OVERSEA LIST: extra columns only, never a row of its own
+    for x in os_rows: O.setdefault(jkey(x['job']), []).append(x)
     order = list(S) + [k for k in I if k not in S] + [k for k in R if k not in S and k not in I]
     out = []
     for k in order:
@@ -78,6 +80,12 @@ def build_mapping(ss_rows, ir_rows, rr_rows):
         vals = [[x['val'] for x in rows if isnum(x['val'])] for rows in (s, i, r)]
         rev = [round(math.fsum(v), 2) if v else None for v in vals]
         present = [v for v in rev if v is not None]
+        o = O.get(k, [])
+
+        def lines(f):                                       # one line per OVERSEA LIST row, so the 4 columns line up
+            v = '\n'.join(x[f] for x in o)
+            return v if v.strip() else None
+        profits = [x['profit'] for x in s if isnum(x.get('profit'))]
         if len(present) >= 2:
             diff = round(max(present) - min(present), 2)
             fill = GREEN if diff == 0 else YELLOW
@@ -96,6 +104,8 @@ def build_mapping(ss_rows, ir_rows, rr_rows):
             blank_inv=dict(SS=sum(1 for x in s for inv, d in x['entries'] if not inv and d),
                            RR=sum(1 for x in r if not x['inv'] and x['date'])),
             ss_has_inv=any(inv for x in s for inv, _ in x['entries']),
+            tax=lines('tax'), voucher=lines('voucher'), dncn=lines('dncn'), dn_no=lines('no'),
+            profit=round(math.fsum(profits), 2) if profits else None,
         ))
     return out
 
@@ -177,5 +187,5 @@ def summarize(mapping, loaded):
             ir_rec_mismatch=rec_bad,
         ),
         by_sales=by_sales,
-        warnings=[w for k in ('SS', 'IR', 'RR') for w in loaded[k]['info']['warnings']],
+        warnings=[w for k in ('SS', 'IR', 'RR', 'OS') if k in loaded for w in loaded[k]['info']['warnings']],
     )

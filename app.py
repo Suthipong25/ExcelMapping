@@ -44,7 +44,8 @@ def out_name(ss_name):
 
 def table_rows(mapping):
     return [[m['job'], m['docs'], m['inv'] or '', m['cust'] or '', m['date'] or '', m['sales'] or '',
-             m['rev'][0], m['rev'][1], m['rev'][2], m['diff'], m['color'], m['ss_has_inv']] for m in mapping]
+             m['rev'][0], m['rev'][1], m['rev'][2], m['diff'], m['color'], m['ss_has_inv'],
+             m['tax'] or '', m['voucher'] or '', m['dncn'] or '', m['dn_no'] or '', m['profit']] for m in mapping]
 
 
 def ungzip(body, flag):
@@ -68,8 +69,8 @@ def split_upload(body, header):
         sizes = [int(p['size']) for p in parts]
     except (ValueError, KeyError, TypeError) as e:
         raise ReportError('ข้อมูลไฟล์ที่ส่งมาไม่ครบ') from e
-    if len(parts) != 3 or sum(sizes) != len(body) or min(sizes) <= 0:
-        raise ReportError('ต้องส่งไฟล์มา 3 ไฟล์พร้อมกัน')
+    if len(parts) not in (3, 4) or sum(sizes) != len(body) or min(sizes) <= 0:
+        raise ReportError('ต้องส่งไฟล์มา 3 ไฟล์ (หรือ 4 ไฟล์ถ้ามี OVERSEA LIST) พร้อมกัน')
     out, pos = [], 0
     for p, n in zip(parts, sizes):
         out.append((os.path.basename(str(p['name'])), body[pos:pos + n]))

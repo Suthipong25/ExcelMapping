@@ -1,10 +1,12 @@
 // Types of the Python API (app.py) + fetch helpers with Supabase login.
 
-export type Kind = 'SS' | 'IR' | 'RR'
+export type Kind = 'SS' | 'IR' | 'RR' | 'OS'
 export type Color = 'green' | 'yellow' | 'red'
 /** Same order as app.table_rows */
 export type Row = [job: string, docs: string, inv: string, cust: string, date: string, sales: string,
-  ss: number | null, ir: number | null, rr: number | null, diff: number | null, color: Color, ssHasInv: boolean]
+  ss: number | null, ir: number | null, rr: number | null, diff: number | null, color: Color, ssHasInv: boolean,
+  // added with OVERSEA LIST; runs saved before that do not have them
+  tax?: string, voucher?: string, dncn?: string, dnNo?: string, profit?: number | null]
 
 export interface Amount { count: number; amount: number }
 export interface FileInfo { kind: Kind; name: string; rows: number; jobs: number; total: number; report_total: number | null }
