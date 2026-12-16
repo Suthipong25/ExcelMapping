@@ -37,7 +37,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(m['J2']['inv'], 'IV1\nIV2')                    # 'j 2' in RR joins J2 (spaces/case ignored)
         self.assertEqual((m['J3']['fill'], m['J3']['diff']), (RED, 50.0))
         self.assertEqual((m['J4']['fill'], m['J4']['diff']), (None, None))
-        self.assertEqual((m['J5']['fill'], m['J5']['diff']), (RED, 0.0))  # 0 in a document counts as a value
+        self.assertEqual((m['J5']['fill'], m['J5']['diff']), (GREEN, 0.0))  # one document with 0: Diff 0 -> green
         self.assertEqual(list(m), ['J1', 'J2', 'J3', 'J4', 'J5'])        # SS order first, then IR, then RR
 
     def test_blank_invoice_lines_and_names(self):
@@ -72,7 +72,7 @@ class RealFiles(unittest.TestCase):
 
     def test_counts(self):
         self.assertEqual(self.s['jobs'], 3802)
-        self.assertEqual(self.s['color'], dict(green=327, yellow=90, red=3385, none=0))
+        self.assertEqual(self.s['color'], dict(green=422, yellow=90, red=3290, none=0))
         self.assertEqual(self.s['by_docs']['SUMMARY SHIPMENT , INVOICE REPORT , RECEIPT REPORT'], 410)
         self.assertEqual(self.s['quality']['ir_rec_mismatch'], [])
         self.assertEqual(len(self.s['quality']['name_mismatch']), 14)

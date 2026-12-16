@@ -82,7 +82,8 @@ def build_mapping(ss_rows, ir_rows, rr_rows):
             diff = round(max(present) - min(present), 2)
             fill = GREEN if diff == 0 else YELLOW
         elif len(present) == 1:
-            diff, fill = present[0], RED
+            diff = present[0]
+            fill = GREEN if round(diff, 2) == 0 else RED   # one document with 0: nothing to follow up
         else:
             diff, fill = None, None
         out.append(dict(

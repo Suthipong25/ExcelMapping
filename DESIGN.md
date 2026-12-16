@@ -20,6 +20,7 @@ Sheet 1-3 = สำเนาต้นฉบับ, Sheet 4 = `Job Mapping` (เ�
 - แถว `Total :` / `Net Total :` ของ IR ใช้สูตรเดียวกัน `=V+W+X` ของแถวนั้น (ได้ยอดรวมเท่ากัน)
 - หัวคอลัมน์ Sheet 4 คงเดิม: `SS : Revenue | IR : Revenue | RR : Revenue` (ค่าที่ดึงมาเปลี่ยนตามตารางข้างบน)
 - หัวคอลัมน์ J เปลี่ยนจาก `Revenue Diff` เป็น **`Diff`** (ทั้งใน Excel และในแอพ) สูตรและสีเหมือนเดิม
+- ยกเว้น (16/12/2026): Job ที่มีเอกสารเดียวและยอดเป็น 0 → Diff 0 เป็น**สีเขียว** (ทั้งช่อง Diff และช่องยอด) ไม่ใช่แดง
 - Revenue Diff / สีเขียว-เหลือง-แดง / แถว Total / ลำดับแถว / Ref.Doc / INV. NO / Customer / Sales = ตาม Skill.md ทุกข้อ
 
 ### ✅ ตัดสินแล้ว (15/12/2026): IR ใช้ `Total` = AmtNoVat + AmtVat 0 + AmtVat, RR ใช้ `Total`

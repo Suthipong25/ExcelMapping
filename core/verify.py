@@ -132,7 +132,7 @@ def verify(out_path, loaded, meta):
         if len(present) >= 2:
             ef = GREEN if round(max(present) - min(present), 2) == 0 else YELLOW
         elif len(present) == 1:
-            ef = RED
+            ef = GREEN if round(present[0], 2) == 0 else RED
         else:
             ef = None
         fill = r[9].fill.fgColor.rgb[-6:] if r[9].fill.fill_type else None
@@ -142,7 +142,7 @@ def verify(out_path, loaded, meta):
             P.append('%s ช่อง Diff ไม่ตรงกฎ' % j)
         for t in range(3):
             f = r[6 + t].fill.fgColor.rgb[-6:] if r[6 + t].fill.fill_type else None
-            want = RED if (len(present) == 1 and got[t] is not None) else None
+            want = ef if (len(present) == 1 and got[t] is not None) else None
             if f != want:
                 P.append('%s สีช่อง %s ไม่ตรงกฎ' % (j, ('SS', 'IR', 'RR')[t]))
     if trow is not None:
