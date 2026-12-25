@@ -14,6 +14,7 @@ import sys
 import tempfile
 import traceback
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -45,7 +46,7 @@ def out_name(ss_name):
 def table_rows(mapping):
     return [[m['job'], m['docs'], m['inv'] or '', m['cust'] or '', m['date'] or '', m['sales'] or '',
              m['rev'][0], m['rev'][1], m['rev'][2], m['diff'], m['color'], m['ss_has_inv'],
-             m['tax'] or '', m['voucher'] or '', m['dncn'] or '', m['dn_no'] or '', m['profit']] for m in mapping]
+             m['tax'] or '', m['voucher'] or '', m['dncn'] or '', m['dn_no'] or '', m['profit'], m['cost']] for m in mapping]
 
 
 def ungzip(body, flag):
@@ -55,7 +56,7 @@ def ungzip(body, flag):
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(body)) as g:
             raw = g.read(MAX_RAW + 1)               # bounded read: a tiny "zip bomb" cannot fill memory
-    except (OSError, EOFError) as e:
+    except (OSError, EOFError, zlib.error) as e:
         raise ReportError('ไฟล์ที่ส่งมาเสียหายระหว่างทาง ลองส่งใหม่อีกครั้ง') from e
     if len(raw) > MAX_RAW:
         raise ReportError('ไฟล์รวมกันใหญ่เกิน %d MB' % (MAX_RAW // 1024 // 1024))
@@ -96,9 +97,6 @@ def run_process(files):
             data = f.read()
         path = None
         try:                                    # history is extra: on failure the user still sees the result
-            prev, prev_id = store.previous_yellow()
-            summary['carried'] = sorted(prev & {r[0] for r in rows if r[10] == 'yellow'})
-            summary['prev_run'] = prev_id
             path = store.upload_xlsx(data)
             res['run_id'] = store.save(summary, rows, path)
             res['download'] = '/api/runs/%d/download' % res['run_id']

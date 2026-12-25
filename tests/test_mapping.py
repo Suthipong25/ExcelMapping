@@ -41,13 +41,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(list(m), ['J1', 'J2', 'J3', 'J4', 'J5'])        # SS order first, then IR, then RR
 
     def test_oversea_columns_and_profit(self):
-        s = [dict(ss('J1', 100), profit=30), dict(ss('J1', 50), profit=-10), ss('J2', 5)]
+        s = [dict(ss('J1', 100), profit=30, cost=70), dict(ss('J1', 50), profit=-10, cost=60), ss('J2', 5)]
         o = [dict(job='J1', no='DN1', dncn='DN', tax='', voucher='PV1'), dict(job='j1', no='CN2', dncn='CN', tax='', voucher=''),
              dict(job='J9', no='CN3', dncn='CN', tax='T', voucher='')]
         m = {x['job']: x for x in build_mapping(s, [], [], o)}
         self.assertEqual(list(m), ['J1', 'J2'])                             # OVERSEA LIST never adds a row
         self.assertEqual((m['J1']['dncn'], m['J1']['dn_no'], m['J1']['voucher'], m['J1']['tax']), ('DN\nCN', 'DN1\nCN2', 'PV1\n', None))
         self.assertEqual((m['J1']['profit'], m['J2']['profit'], m['J2']['dncn']), (20, None, None))
+        self.assertEqual((m['J1']['cost'], m['J2']['cost']), (130, None))
 
     def test_blank_invoice_lines_and_names(self):
         m = build_mapping([ss('J1', 1.0, entries=[('', '02/12/2026'), ('IV9', '03/12/2026')], cust='Acme  Co', group='G')],

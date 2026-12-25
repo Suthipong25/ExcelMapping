@@ -56,7 +56,7 @@ MappingExcel/
 ### Flow
 ```
 upload 3 .xls → ตรวจหัวตาราง (ระบุชนิดไฟล์จากหัว ไม่ใช่ชื่อ/ลำดับ)
-  → readers → checksum vs ยอดท้ายรายงาน (ไม่ตรง = หยุด)
+  → readers → checksum vs ยอดท้ายรายงาน (ไม่ตรง = เตือน แล้วทำต่อ)
   → mapping → writer (.xlsx) → verify (ไม่ผ่าน = ไม่ให้ดาวน์โหลด)
   → หน้าสรุป (หัวข้อ 5) + ปุ่มดาวน์โหลด
 ```
@@ -95,11 +95,10 @@ upload 3 .xls → ตรวจหัวตาราง (ระบุชนิด
 
 ## 6. ประวัติใน Supabase (16/12/2026)
 - เก็บทุกรอบที่ประมวลผล: ตาราง `runs` (ยอดรวม, จำนวนสี, summary ทั้งหน้า เป็น jsonb) + `run_jobs` (ทุกแถว Job Mapping)
-- บันทึกด้วย function `save_run` ครั้งเดียวใน transaction เดียว (ได้ทั้งหมดหรือไม่ได้เลย) — SQL: `supabase/migrations/20261216000000_job_mapping_history.sql`
+- บันทึกด้วย function `save_run` ครั้งเดียวใน transaction เดียว (ได้ทั้งหมดหรือไม่ได้เลย) — SQL: `supabase/migrations/` (รันตามลำดับชื่อไฟล์ และรันก่อน deploy โค้ด)
 - ต่อผ่าน REST ด้วย `urllib` (ไม่เพิ่มแพ็กเกจ) ใช้ service_role key จาก `.env` ฝั่ง server เท่านั้น; เปิด RLS ไม่มี policy → anon key อ่านไม่ได้
 - ไม่มี `.env` = แอพทำงานเหมือนเดิม ไม่มีเมนูประวัติ; บันทึกไม่สำเร็จ = ยังได้ไฟล์ .xlsx และหน้าสรุปแจ้งเตือน
 - หน้า "ประวัติ": ดูรอบเก่า (สรุป + ตาราง) ได้ แต่ไม่ได้เก็บไฟล์ .xlsx/.xls (ดาวน์โหลดได้เฉพาะรอบล่าสุดที่ประมวลผลในเครื่อง)
-- การ์ด "ยังไม่ตรงต่อจากรอบก่อน": Job ที่เป็นสีเหลืองทั้งรอบก่อนหน้าและรอบนี้
 
 ## 7. Production บน Vercel (16/12/2026)
 - **ไม่เก็บ state ใน server:** หน้าเว็บส่ง 3 ไฟล์ใน request เดียว (`/api/process`, header `X-Files`) เพราะ request ถัดไปอาจไปลงเครื่องอื่น `/api/file` แค่ตรวจชนิดไฟล์แล้วตอบกลับ ไม่เก็บอะไร
@@ -109,7 +108,7 @@ upload 3 .xls → ตรวจหัวตาราง (ระบุชนิด
 - shortcut: ไม่มีหน้า "ลืมรหัสผ่าน"/รับคำเชิญ — ผู้ดูแลสร้างผู้ใช้พร้อมรหัสผ่านใน Supabase Dashboard; ทำเพิ่มถ้ามีผู้ใช้หลายคนขึ้น
 
 ### ขั้นตอน deploy
-1. Supabase: SQL Editor → รัน `supabase/migrations/20261216000000_job_mapping_history.sql`
+1. Supabase: SQL Editor → รันไฟล์ใน `supabase/migrations/` ตามลำดับชื่อ
 2. Supabase: Authentication → Sign In / Providers → ปิด "Allow new users to sign up"; Users → Add user → Create new user (ใส่อีเมล + รหัสผ่าน, ติ๊ก Auto Confirm)
 3. เอาโฟลเดอร์ขึ้น GitHub (repo private) แล้ว Vercel → Add New Project → import repo (Framework: Other)
 4. Vercel → Settings → Environment Variables: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_ANON_KEY`, `ALLOWED_EMAILS` → Deploy

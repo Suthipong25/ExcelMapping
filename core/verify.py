@@ -9,15 +9,16 @@ import openpyxl
 from openpyxl.utils import column_index_from_string
 
 from .mapping import GREEN, RED, YELLOW
-from .readers import IR_PARTS, find_header, is_seq, isnum
+from .readers import IR_PARTS, find_header, is_seq, isnum, jkey, txt
 from .writer import HEADERS, MAP_SHEET, VAL
 
-SUMIFS = re.compile(r"^=SUMIFS\('(.+)'!\$([A-Z]+)\$1:\$[A-Z]+\$(\d+),'(.+)'!\$([A-Z]+)\$1:\$[A-Z]+\$\d+,\$A(\d+)\)$")
+TERM = r"""SUMIFS\('([^']+)'!\$([A-Z]+)\$1:\$[A-Z]+\$(\d+),'([^']+)'!\$([A-Z]+)\$1:\$[A-Z]+\$\d+,(\$A\d+|"(?:[^"]|"")*")\)"""
+SUMIFS = re.compile(r'=%s(?:\+%s)*' % (TERM, TERM))
 ADD = re.compile(r'^=([A-Z]+\d+(?:\+[A-Z]+\d+)*)$')
 
 
 def _expected(loaded):
-    """{kind: {job.strip(): total}} straight from source cells."""
+    """{kind: {job key: total}} straight from source cells."""
     out = {}
     for k, head, vals in (('SS', ['Job No', 'Revenue'], ['Revenue']), ('IR', ['Job No'] + IR_PARTS, IR_PARTS),
                           ('RR', ['Job No', 'Total', 'Inv Date'], ['Total'])):
@@ -27,23 +28,24 @@ def _expected(loaded):
         for r in range(hr + 1, ws.max_row + 1):
             if not is_seq(ws.v(r, 1)):
                 continue
-            job = ws.v(r, h['Job No'])
-            if not isinstance(job, str) or not job.strip():
+            job = jkey(txt(ws.v(r, h['Job No'])))
+            if not job:
                 continue
             nums = [ws.v(r, h[c]) for c in vals if isnum(ws.v(r, h[c]))]
             if nums:
-                tot[job.strip()].append(sum(nums))
+                tot[job].append(sum(nums))
             else:
-                tot.setdefault(job.strip(), [])
+                tot.setdefault(job, [])
         out[k] = {j: (round(sum(v), 2) if v else None) for j, v in tot.items()}
-    ws = loaded['SS']['sheet']                             # Net Profit (optional column)
-    hr, h = find_header(ws, ['Job No', 'Net Profit'])
-    prof = collections.defaultdict(list)
-    for r in range(hr + 1, ws.max_row + 1) if hr else ():
-        job, v = ws.v(r, h['Job No']), ws.v(r, h['Net Profit'])
-        if is_seq(ws.v(r, 1)) and isinstance(job, str) and job.strip() and isnum(v):
-            prof[job.strip()].append(v)
-    out['profit'] = {j: round(sum(v), 2) for j, v in prof.items()}
+    ws = loaded['SS']['sheet']                             # Cost / Net Profit (optional columns)
+    for key, col in (('cost', 'Cost'), ('profit', 'Net Profit')):
+        hr, h = find_header(ws, ['Job No', col])
+        tot = collections.defaultdict(list)
+        for r in range(hr + 1, ws.max_row + 1) if hr else ():
+            job, v = jkey(txt(ws.v(r, h['Job No']))), ws.v(r, h[col])
+            if is_seq(ws.v(r, 1)) and job and isnum(v):
+                tot[job].append(v)
+        out[key] = {j: round(sum(v), 2) for j, v in tot.items()}
     return out
 
 
@@ -84,21 +86,27 @@ def verify(out_path, loaded, meta):
             return sum(p for p in parts if isnum(p))
         return v if isnum(v) else None
 
-    def sumifs(f):
-        m = SUMIFS.match(f or '')
-        if not m:
-            return 'bad'
-        sv, vc, mx, sj, jc, _ = m.groups()
+    def index(sv, vc, mx, sj, jc):
         key = (sv, vc, sj, jc)
         if key not in cache:
             idx = collections.defaultdict(float)
             for r in range(1, int(mx) + 1):
                 j = wb[sj].cell(r, column_index_from_string(jc)).value
                 n = cell_num(sv, '%s%d' % (vc, r))
-                if isinstance(j, str) and n is not None:
-                    idx[j.upper()] += n
+                if j is not None and n is not None:
+                    idx[txt(j).upper() if isnum(j) else str(j).upper()] += n
             cache[key] = idx
         return cache[key]
+
+    def sumifs(f, ws):
+        """Value of =SUMIFS(..)[+SUMIFS(..)], or None if the formula has another shape."""
+        if not SUMIFS.fullmatch(f or ''):
+            return None
+        total = 0.0
+        for *ranges, crit in re.findall(TERM, f):
+            want = ws[crit.replace('$', '')].value if crit[0] == '$' else crit[1:-1].replace('""', '"')
+            total += index(*ranges[:5]).get(str(want).upper(), 0.0)
+        return total
 
     exp = _expected(loaded)
     allj = set(exp['SS']) | set(exp['IR']) | set(exp['RR'])
@@ -110,7 +118,7 @@ def verify(out_path, loaded, meta):
     trow = rows.pop() if rows and rows[-1][0].value == 'Total' else None
     if trow is None:
         P.append('ไม่มีแถว Total ท้ายตาราง')
-    jobs = [r[0].value for r in rows]
+    jobs = [jkey(r[0].value or '') for r in rows]
     if len(jobs) != len(set(jobs)):
         P.append('Job No ซ้ำใน Job Mapping')
     if set(jobs) != allj:
@@ -118,20 +126,21 @@ def verify(out_path, loaded, meta):
     tot = [0.0, 0.0, 0.0]
     for r in rows:
         j = r[0].value
-        e = [exp[k].get(j) for k in ('SS', 'IR', 'RR')]
-        docs = [n for n, k in (('SUMMARY SHIPMENT', 'SS'), ('INVOICE REPORT', 'IR'), ('RECEIPT REPORT', 'RR')) if j in exp[k]]
+        key = jkey(j or '')
+        e = [exp[k].get(key) for k in ('SS', 'IR', 'RR')]
+        docs = [n for n, k in (('SUMMARY SHIPMENT', 'SS'), ('INVOICE REPORT', 'IR'), ('RECEIPT REPORT', 'RR')) if key in exp[k]]
         if r[1].value != ' , '.join(docs):
             P.append('%s Ref.Doc ไม่ตรง' % j)
         got = []
         for t in range(3):
             f = r[V + t].value
-            if f is None:
-                g = None
-            else:
-                idx = sumifs(f)
-                g = None if idx == 'bad' else round(idx.get(j.upper(), 0.0), 2)
-                if idx == 'bad':
+            g = None
+            if f is not None:
+                g = sumifs(f, ws)
+                if g is None:
                     P.append('%s สูตรคอลัมน์ %s ผิดรูปแบบ' % (j, 'KLM'[t]))
+                else:
+                    g = round(g, 2)
             got.append(g)
             if (e[t] is None) != (g is None) or (g is not None and abs(e[t] - g) > 0.005):
                 P.append('%s ยอด %s = %r ควรเป็น %r' % (j, ('SS', 'IR', 'RR')[t], g, e[t]))
@@ -154,9 +163,10 @@ def verify(out_path, loaded, meta):
             want = ef if (len(present) == 1 and got[t] is not None) else None
             if f != want:
                 P.append('%s สีช่อง %s ไม่ตรงกฎ' % (j, ('SS', 'IR', 'RR')[t]))
-        p, ep = r[V + 4].value, exp['profit'].get(j)
-        if (p is None) != (ep is None) or (p is not None and abs(p - ep) > 0.005):
-            P.append('%s Net Profit = %r ควรเป็น %r' % (j, p, ep))
+        for c, name, k in ((4, 'Cost', 'cost'), (5, 'Net Profit', 'profit')):
+            p, ep = r[V + c].value, exp[k].get(key)
+            if (p is None) != (ep is None) or (p is not None and abs(p - ep) > 0.005):
+                P.append('%s %s = %r ควรเป็น %r' % (j, name, p, ep))
     if trow is not None:
         last = len(rows) + 1
         for t, L in enumerate('KLM'):

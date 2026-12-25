@@ -74,6 +74,7 @@ python cli.py ss.xls ir.xls rr.xls output.xlsx
 ## ตั้งค่า Supabase (ครั้งเดียว)
 
 1. **SQL Editor** → วางไฟล์ [supabase/migrations/20261216000000_job_mapping_history.sql](supabase/migrations/20261216000000_job_mapping_history.sql) แล้วกด Run
+   จากนั้นรัน [supabase/migrations/20261225000000_oversea_columns.sql](supabase/migrations/20261225000000_oversea_columns.sql) ต่อ แล้วตามด้วย [supabase/migrations/20261225010000_cost_column.sql](supabase/migrations/20261225010000_cost_column.sql) (โปรเจคเดิมรันสองไฟล์นี้ **ก่อน deploy**)
    จะได้ตาราง `runs`, `run_jobs`, bucket `results` และสิทธิ์ของ `service_role`
 2. **Authentication → Sign In / Providers** → ปิด **Allow new users to sign up**
 3. **Authentication → Users → Add user** → ใส่อีเมล/รหัส และติ๊ก **Auto Confirm User** ทีละคน

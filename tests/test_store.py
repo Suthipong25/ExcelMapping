@@ -1,15 +1,20 @@
 """store.py against a tiny fake PostgREST on 127.0.0.1 (no real Supabase needed)."""
 import json
 import os
+import socket
+import sys
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import app
 from core import store
 
 JOBS = [dict(job_no='J%d' % i, ref_doc='SUMMARY SHIPMENT', inv_no=None, customer='C', inv_date=None, sales=None,
-             ss=1.0, ir=None, rr=None, diff=1.0, color='red', ss_has_inv=False) for i in range(2500)]
+             ss=1.0, ir=None, rr=None, diff=1.0, color='red', ss_has_inv=False,
+             tax=None, voucher=None, dncn=None, dn_no=None, profit=None, cost=None) for i in range(2500)]
 SEEN = {}
 
 
@@ -37,14 +42,11 @@ class Fake(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if u.path == '/rest/v1/runs':
-            if q.get('select') == ['id']:
-                return self.reply([{'id': 7}])
             return self.reply([{'summary': {'jobs': 2500}, 'xlsx_path': 'x.xlsx'}])
         if u.path == '/rest/v1/run_jobs':
-            if q.get('color') == ['eq.yellow']:
-                return self.reply([{'job_no': 'J1'}, {'job_no': 'J2'}])
             a, b = map(int, self.headers['Range'].split('-'))
-            return self.reply(JOBS[a:min(b + 1, a + self.MAX)])
+            want = q['select'][0].split(',')                    # like PostgREST: only the selected columns
+            return self.reply([{k: r[k] for k in want} for r in JOBS[a:min(b + 1, a + self.MAX)]])
         self.send_response(404)
         self.end_headers()
 
@@ -74,8 +76,33 @@ class Store(unittest.TestCase):
         for k, v in cls.env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
-    def test_previous_yellow(self):
-        self.assertEqual(store.previous_yellow(), ({'J1', 'J2'}, 7))
+    def test_oversea_columns_and_profit_survive_history(self):
+        m = dict(job='J1', docs='SUMMARY SHIPMENT', inv=None, cust='C', date=None, sales=None, rev=[1.0, None, None],
+                 diff=1.0, color='red', ss_has_inv=False, tax='T1\n', voucher='V1', dncn='DN', dn_no='DN9', profit=0, cost=5)
+        row = app.table_rows([m])[0]
+        self.assertEqual(len(store.FIELDS), len(row))
+        f = dict(name='x.xls', total=1.0)
+        store.save(dict(files=dict(SS=f, IR=f, RR=f), jobs=1, color=dict(green=0, yellow=0, red=1)), [row])
+        saved = SEEN['save']['jobs'][0]
+        self.assertEqual([saved[k] for k in ('tax', 'voucher', 'dncn', 'dn_no', 'profit', 'cost')], ['T1\n', 'V1', 'DN', 'DN9', 0, 5])
+        with mock.patch.object(sys.modules[__name__], 'JOBS', [saved]):
+            self.assertEqual(store.get_run(7)[1], [row])
+
+    def test_broken_reply_is_a_store_error(self):
+        for reply in (b'', b'HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nabc',
+                      b'HTTP/1.1 500 X\r\nContent-Length: 50\r\n\r\nabc'):     # no reply / cut body / cut error body
+            with socket.create_server(('127.0.0.1', 0)) as s:
+                def once():
+                    c = s.accept()[0]
+                    c.recv(65536)
+                    c.sendall(reply)
+                    c.close()
+                t = threading.Thread(target=once)
+                t.start()
+                with mock.patch.dict(os.environ, SUPABASE_URL='http://127.0.0.1:%d' % s.getsockname()[1]):
+                    with self.assertRaises(store.StoreError):
+                        store.list_runs()
+                t.join()
 
     def test_save_sends_one_transactional_call(self):
         f = dict(name='2026.12.11 summary shipment.xls', total=1.0)

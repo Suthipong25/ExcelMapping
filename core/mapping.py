@@ -85,7 +85,9 @@ def build_mapping(ss_rows, ir_rows, rr_rows, os_rows=()):
         def lines(f):                                       # one line per OVERSEA LIST row, so the 4 columns line up
             v = '\n'.join(x[f] for x in o)
             return v if v.strip() else None
-        profits = [x['profit'] for x in s if isnum(x.get('profit'))]
+        def ss_sum(f):
+            v = [x[f] for x in s if isnum(x.get(f))]
+            return round(math.fsum(v), 2) if v else None
         if len(present) >= 2:
             diff = round(max(present) - min(present), 2)
             fill = GREEN if diff == 0 else YELLOW
@@ -105,7 +107,7 @@ def build_mapping(ss_rows, ir_rows, rr_rows, os_rows=()):
                            RR=sum(1 for x in r if not x['inv'] and x['date'])),
             ss_has_inv=any(inv for x in s for inv, _ in x['entries']),
             tax=lines('tax'), voucher=lines('voucher'), dncn=lines('dncn'), dn_no=lines('no'),
-            profit=round(math.fsum(profits), 2) if profits else None,
+            cost=ss_sum('cost'), profit=ss_sum('profit'),
         ))
     return out
 

@@ -26,6 +26,12 @@ class Ungzip(unittest.TestCase):
         with self.assertRaises(ReportError):
             app.ungzip(bytes(z), '1')
 
+    def test_bad_compressed_data_is_refused(self):
+        z = bytearray(gzip.compress(b'hello world' * 100))
+        z[10] = 0xFF                                    # invalid deflate block type -> zlib.error
+        with self.assertRaises(ReportError):
+            app.ungzip(bytes(z), '1')
+
     def test_zip_bomb_is_refused(self):
         with self.assertRaises(ReportError):
             app.ungzip(gzip.compress(b'\0' * (app.MAX_RAW + 1)), '1')

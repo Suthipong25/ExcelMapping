@@ -127,7 +127,7 @@ def detect(ws):
 def read_ss(ws):
     hr, h = find_header(ws, SS_HEAD)
     cJ, cC, cS, cI, cD, cR = (h[k] for k in SS_HEAD)
-    cP = h.get('Net Profit')                         # older exports may not have it
+    cP, cK = h.get('Net Profit'), h.get('Cost')      # older exports may not have them
     rows, group, skipped = [], '', []
     for r in range(hr + 1, ws.max_row + 1):
         a = ws.v(r, 1)
@@ -145,7 +145,7 @@ def read_ss(ws):
         il += [''] * (n - len(il)); dl += [''] * (n - len(dl))
         rows.append(dict(row=r, job=job, cust=txt(ws.v(r, cC)), salesman=txt(ws.v(r, cS)),
                          group=group, entries=list(zip(il, dl)), val=ws.v(r, cR),
-                         profit=ws.v(r, cP) if cP else None))
+                         profit=ws.v(r, cP) if cP else None, cost=ws.v(r, cK) if cK else None))
     tr = find_total_row(ws, 'Net Total', hr + 1)
     net = ws.v(tr, cR) if tr else None
     return rows, dict(header_row=hr, job_col=cJ, val_col=cR, net_total=net, skipped=skipped)

@@ -9,12 +9,14 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from .readers import jkey, txt
+
 MAP_SHEET = 'Job Mapping'
 HEADERS = ['Job No', 'Ref.Doc', 'INV. NO', 'Customer Name', 'INV. Date', 'Sales',
            'Tax Inv No', 'Voucher No', 'DN/CN', 'DN No. / CN No.',
-           'SS : Revenue', 'IR : Revenue', 'RR : Revenue', 'Diff', 'Net Profit']
-WIDTHS = [17, 58, 16, 42, 13, 24, 16, 16, 9, 16, 18, 18, 18, 18, 18]
-VAL = 11                                     # first amount column (K): SS, IR, RR, then Diff, Net Profit
+           'SS : Revenue', 'IR : Revenue', 'RR : Revenue', 'Diff', 'Cost', 'Net Profit']
+WIDTHS = [17, 58, 16, 42, 13, 24, 16, 16, 9, 16, 18, 18, 18, 18, 18, 18]
+VAL = 11                                     # first amount column (K): SS, IR, RR, then Diff, Cost, Net Profit
 LAST = get_column_letter(len(HEADERS))
 H_ALIGN = {1: 'left', 2: 'center', 3: 'right', 4: 'fill', 5: 'justify', 6: 'centerContinuous'}
 V_ALIGN = {0: 'top', 1: 'center', 2: 'bottom', 3: 'justify'}
@@ -22,7 +24,7 @@ BORDER = {1: 'thin', 2: 'medium', 3: 'dashed', 4: 'dotted', 5: 'thick', 6: 'doub
 
 
 def sheet_name(upload_name):
-    return re.sub(r'[\[\]\*\?/\\:]', '_', os.path.splitext(os.path.basename(upload_name))[0])[:31]
+    return re.sub(r"[\[\]\*\?/\\:']", '_', os.path.splitext(os.path.basename(upload_name))[0])[:31]
 
 
 def _rgb(book, idx):
@@ -115,6 +117,16 @@ def add_ir_total(ws, src, info):
     return col
 
 
+def _spellings(loaded, info):
+    """{job key: [Job No cell texts as typed]}. SUMIFS ignores case but not spaces, so one term per spelling."""
+    out = {}
+    for x in loaded['rows']:
+        raw = loaded['sheet'].v(x['row'], info['job_col'])
+        raw = raw if isinstance(raw, str) else txt(raw)
+        out.setdefault(jkey(x['job']), {}).setdefault(raw.upper(), raw)
+    return {k: list(v.values()) for k, v in out.items()}
+
+
 def _est_lines(cell, chars):
     if not cell:
         return 1
@@ -139,7 +151,8 @@ def write(loaded, mapping, out_path):
         else:
             copy_sheet(src, wb, nm)
             val_col, job_col = info['val_col'], info['job_col']
-        cols[k] = dict(sheet=nm, val_col=val_col, job_col=job_col, max_row=src.max_row)
+        cols[k] = dict(sheet=nm, val_col=val_col, job_col=job_col, max_row=src.max_row,
+                       spellings=_spellings(loaded[k], info))
 
     ws = wb.create_sheet(MAP_SHEET)
     arial = Font(name='Arial', size=10, color='000000')      # explicit black: 'automatic' turns white on red in some viewers
@@ -178,17 +191,24 @@ def write(loaded, mapping, out_path):
         r = idx + 2
         for c, v in enumerate([m['job'], m['docs'], m['inv'], m['cust'], m['date'], m['sales'],
                                m['tax'], m['voucher'], m['dncn'], m['dn_no']], 1):
-            styled(ws.cell(r, c, v), 'text')
+            cell = ws.cell(r, c, v)
+            styled(cell, 'text')
+            if isinstance(v, str) and v.startswith('='):
+                cell.data_type = 's'                          # keep literal text, never a formula
         for t, k in enumerate(('SS', 'IR', 'RR')):          # live SUMIFS on sheets 1-3
             cell = ws.cell(r, VAL + t)
             styled(cell, 'num', m['fill'] if m['n'] == 1 and m['rev'][t] is not None else None)
             if m['rev'][t] is not None:
-                cell.value = '=SUMIFS(%s,%s,$A%d)' % (rng(k, cols[k]['val_col']), rng(k, cols[k]['job_col']), r)
+                args = rng(k, cols[k]['val_col']), rng(k, cols[k]['job_col'])
+                crit = ['$A%d' % r if s.upper() == m['job'].upper() else '"%s"' % s.replace('"', '""')
+                        for s in cols[k]['spellings'][jkey(m['job'])]]
+                cell.value = '=' + '+'.join('SUMIFS(%s,%s,%s)' % (*args, x) for x in crit)
         d = ws.cell(r, VAL + 3)
         styled(d, 'num', m['fill'])
         if m['fill']:
             d.value = '=IF(COUNT(K{0}:M{0})>=2,ROUND(MAX(K{0}:M{0})-MIN(K{0}:M{0}),2),IF(COUNT(K{0}:M{0})=1,SUM(K{0}:M{0}),""))'.format(r)
-        styled(ws.cell(r, VAL + 4, m['profit']), 'num')
+        styled(ws.cell(r, VAL + 4, m['cost']), 'num')
+        styled(ws.cell(r, VAL + 5, m['profit']), 'num')
         lines = max(_est_lines(m['inv'], 16), _est_lines(m['date'], 12), _est_lines(m['cust'], 40), _est_lines(m['dn_no'], 16))
         ws.row_dimensions[r].height = 13.5 * lines + 1.5
 
@@ -199,7 +219,7 @@ def write(loaded, mapping, out_path):
         cell = ws.cell(tr, c)
         cell.font = bold
         cell.border = Border(left=thin, right=thin, top=Side(style='medium'), bottom=Side(style='medium'))
-    for c in (VAL, VAL + 1, VAL + 2, VAL + 4):
+    for c in (VAL, VAL + 1, VAL + 2, VAL + 4, VAL + 5):
         L = get_column_letter(c)
         cell = ws.cell(tr, c, '=SUM(%s2:%s%d)' % (L, L, last))
         cell.number_format, cell.alignment = '#,##0.00', Alignment(horizontal='right')
@@ -218,7 +238,8 @@ def write(loaded, mapping, out_path):
         'M': 'ผลรวม Total ทุกรายการของ RECEIPT REPORT ที่เป็น Job No นี้ (ว่าง = ไม่มีในไฟล์นั้น)',
         'N': 'มีค่า 2-3 เอกสาร: ค่ามากสุด - ค่าน้อยสุด (ปัด 2 ตำแหน่ง) 0 = เขียว, ไม่ใช่ 0 = เหลือง\n'
              'มีค่าเอกสารเดียว: แสดงค่านั้น สีแดง (เทียบไม่ได้)',
-        'O': 'ผลรวม Net Profit ของ SUMMARY SHIPMENT ของ Job No นี้',
+        'O': 'ผลรวม Cost ของ SUMMARY SHIPMENT ของ Job No นี้',
+        'P': 'ผลรวม Net Profit ของ SUMMARY SHIPMENT ของ Job No นี้',
     }
     for col, t in notes.items():
         cm = Comment(t, 'Job Mapping')
